@@ -77,3 +77,41 @@ function ComputeTrajectory(DL, W, b, h, α, s, q₀, p₀, N; ftol=1e-14)
     end
     return q
 end
+
+
+# Fractional conjugate momenta
+# Analogous to the non-fractional:
+#   p0(q0,q1) = -DEL(q0,q1,1) + rho/2*(q1-q0)
+#   p1(q0,q1) =  DEL(q0,q1,2) - rho/2*(q1-q0)
+# but with the RKCQ fractional convolution history replacing the rho term.
+
+function FractionalMomentum_p0(DL, W, b, h, α, s, q, step)
+    # p⁻: conjugate momentum at the START of a step
+    # From the DEL equation: p₀ + DL(Q,1,k) - b[1]*h^(1-α)*Σ W[1,:,·]'*Q_j = 0
+    # => p = -DL(Q,1,k) + b[1]*h^(1-α) * Σ_j W[1,:,step-j+1]' * Q_j
+    m = s - 1
+    Q = q[m*(step-1)+1 : m*(step-1)+s]
+    frac = sum(W[1, :, step-j+1]' * q[m*(j-1)+1:m*(j-1)+s] for j in 1:step)
+    return -DL(Q, 1, step) + b[1] * h^(1 - α) * frac
+end
+
+function FractionalMomentum_p1(DL, W, b, h, α, s, q, step)
+    # p⁺: conjugate momentum at the END of a step
+    # From the matching condition: DL(Q,s,k) - b[s]*h^(1-α)*Σ W[s,:,·]'*Q_j
+    m = s - 1
+    Q = q[m*(step-1)+1 : m*(step-1)+s]
+    frac = sum(W[s, :, step-j+1]' * q[m*(j-1)+1:m*(j-1)+s] for j in 1:step)
+    return DL(Q, s, step) - b[s] * h^(1 - α) * frac
+end
+
+function ComputeMomenta(DL, W, b, h, α, s, q, N)
+    # Compute conjugate momentum at each step boundary: t = 0, h, 2h, ..., Nh
+    momenta = Float64[]
+    # p⁻ at the start of each step gives momentum at t = 0, h, ..., (N-1)*h
+    for n in 1:N
+        push!(momenta, FractionalMomentum_p0(DL, W, b, h, α, s, q, n))
+    end
+    # p⁺ at the end of the last step gives momentum at t = N*h
+    push!(momenta, FractionalMomentum_p1(DL, W, b, h, α, s, q, N))
+    return momenta
+end
